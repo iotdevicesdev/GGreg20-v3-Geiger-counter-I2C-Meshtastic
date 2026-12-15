@@ -1,3 +1,6 @@
+[![Stand With Ukraine](https://raw.githubusercontent.com/vshymanskyy/StandWithUkraine/main/banner-direct-team.svg)](https://stand-with-ukraine.pp.ua)
+
+
 # I2C Protocol Adapter for GGreg20_V3 Geiger Counter (ESP32-S3 / ESPHome)
 
 An open-source hardware-software bridge built on **ESP32-S3** and **ESPHome** (ESP-IDF framework) that converts the standard pulse output of the [**GGreg20_V3 Ionizing Radiation Detector**](https://iot-devices.com.ua/en/product/ggreg20_v3-ionizing-radiation-detector-with-geiger-tube-sbm-20/) into a standardized **I2C Slave** device (`0x66`).
@@ -31,9 +34,6 @@ Depending on your Arduino project architecture, you have two ways to integrate `
 ### 1.4. Plug-and-Play Integration with Meshtastic & Other I2C Hosts
 
 Meshtastic firmware does not support counting raw Geiger pulses on a GPIO pin out of the box, but it includes native I2C telemetry support for ionizing radiation sensors at default address `0x66`. By analyzing the official Meshtastic firmware source code and its integrated I2C radiation sensor driver library, we implemented full register-level protocol compatibility—enabling instant radiation telemetry on any 3.3V Meshtastic node without modifying Meshtastic firmware.
-
-<img width="1612" height="1035" alt="i2c-ggreg20v3-i2c-adapter-real-tests-2026-11-19_193240" src="https://github.com/user-attachments/assets/d3b96760-4c3b-4aba-b1c3-61cbc27297ba" />
-
 
 ## 2. MCU & Framework Selection: Why ESP32-S3 + ESPHome?
 
