@@ -4,6 +4,9 @@ An open-source hardware-software bridge built on **ESP32-S3** and **ESPHome** (E
 
 Designed for seamless plug-and-play compatibility with **Meshtastic** nodes, **Arduino** projects, **MicroPython** (ESP8266/ESP32), **Raspberry Pi**, and **Home Assistant**, this adapter eliminates the need to handle hardware interrupts (ISRs) or sliding-window radiation math on your host controller.
 
+<img width="1500" height="1000" alt="GGreg20_V3-I2C-protocol-adapter" src="https://github.com/user-attachments/assets/0097479f-d4eb-45fc-81a8-c695630a0526" />
+
+
 ## 1. Overview & Design Philosophy
 
 ### 1.1. Product Background (`GGreg20_V3` Ionizing Radiation Detector)
@@ -28,6 +31,9 @@ Depending on your Arduino project architecture, you have two ways to integrate `
 ### 1.4. Plug-and-Play Integration with Meshtastic & Other I2C Hosts
 
 Meshtastic firmware does not support counting raw Geiger pulses on a GPIO pin out of the box, but it includes native I2C telemetry support for ionizing radiation sensors at default address `0x66`. By analyzing the official Meshtastic firmware source code and its integrated I2C radiation sensor driver library, we implemented full register-level protocol compatibility—enabling instant radiation telemetry on any 3.3V Meshtastic node without modifying Meshtastic firmware.
+
+<img width="1612" height="1035" alt="i2c-ggreg20v3-i2c-adapter-real-tests-2026-11-19_193240" src="https://github.com/user-attachments/assets/d3b96760-4c3b-4aba-b1c3-61cbc27297ba" />
+
 
 ## 2. MCU & Framework Selection: Why ESP32-S3 + ESPHome?
 
