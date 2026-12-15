@@ -35,6 +35,9 @@ Depending on your Arduino project architecture, you have two ways to integrate `
 
 Meshtastic firmware does not support counting raw Geiger pulses on a GPIO pin out of the box, but it includes native I2C telemetry support for ionizing radiation sensors at default address `0x66`. By analyzing the official Meshtastic firmware source code and its integrated I2C radiation sensor driver library, we implemented full register-level protocol compatibility—enabling instant radiation telemetry on any 3.3V Meshtastic node without modifying Meshtastic firmware.
 
+<img width="1612" height="1035" alt="i2c-ggreg20v3-i2c-adapter-real-tests-2026-11-19_193240" src="https://github.com/user-attachments/assets/58b260f7-95a6-4de9-a2b1-d01d6956690a" />
+
+
 ## 2. MCU & Framework Selection: Why ESP32-S3 + ESPHome?
 
 ### 2.1. Why Not ESP8266 as an I2C Slave? (No Hardware I2C & Byte Drops in Multi-Byte Reads)
