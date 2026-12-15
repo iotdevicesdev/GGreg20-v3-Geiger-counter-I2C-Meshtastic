@@ -1,0 +1,708 @@
+# ==============================================================================
+# Project:      I2C Protocol Adapter for GGreg20_V3 Geiger Counter (ESP32-S3)
+# File:         ggreg20v3-i2c-ada-esp32s3.yaml
+# Author:       IoT-devices LLC (https://iot-devices.com.ua)
+# Copyright:    (c) 2026 IoT-devices LLC. All rights reserved.
+# License:      Apache License, Version 2.0
+#               (https://www.apache.org/licenses/LICENSE-2.0)
+#
+# Description:
+#   ESPHome firmware configuration that turns an ESP32-S3 into a hardware I2C
+#   Slave protocol adapter (default address 0x66) for the GGreg20_V3 Geiger counter - DIY ionizing
+#   radiation detector module.
+#
+#   Created in response to community and maker requests for a plug-and-play
+#   I2C interface—enabling seamless integration with Meshtastic nodes, Arduino
+#   boards, and other microcontrollers without the complexity of handling
+#   hardware interrupts (ISR) or pulse timing on the host device. Simultaneously
+#   provides full telemetry, configuration, and diagnostics in Home Assistant
+#   (with a physical BOOT button toggle to disable Wi-Fi for power saving).
+#
+# Credits:
+#   Original concept for Meshtastic integration suggested by Manuel Lausmann
+#   (MESH HESSEN community).
+# ==============================================================================
+
+esphome:
+  name: ggreg20v3-i2c-ada-esp32s3
+  friendly_name: GGreg20_V3 I2C Adapter (ESP32-S3)
+  includes:
+    - ggreg20_i2c_adapter.h
+  on_boot:
+    - priority: 600
+      then:
+        - lambda: |-
+            static GGreg20I2CAdapter adapter;
+            adapter.setup();
+
+            // Restore validated NVS configuration parameters into I2C register map
+            if (id(g_device_id) <= 255) {
+              adapter.registers[0x00] = (uint8_t)id(g_device_id);
+            }
+            if (id(g_fw_version) <= 255) {
+              adapter.registers[0x01] = (uint8_t)id(g_fw_version);
+            }
+            if (id(g_i2c_addr) >= 0x03 && id(g_i2c_addr) <= 0x77) {
+              uint8_t saved_addr = (uint8_t)id(g_i2c_addr);
+              adapter.registers[0x10] = saved_addr;
+              if (saved_addr != adapter.i2c_addr) {
+                adapter.i2c_addr = saved_addr;
+                i2c_config_t conf = {};
+                conf.mode = I2C_MODE_SLAVE;
+                conf.sda_io_num = (gpio_num_t)adapter.sda_pin;
+                conf.scl_io_num = (gpio_num_t)adapter.scl_pin;
+                conf.sda_pullup_en = GPIO_PULLUP_ENABLE;
+                conf.scl_pullup_en = GPIO_PULLUP_ENABLE;
+                conf.slave.addr_10bit_en = 0;
+                conf.slave.slave_addr = saved_addr;
+                conf.slave.maximum_speed = 100000;
+                i2c_param_config(I2C_NUM_0, &conf);
+                adapter.prepare_tx_from_pointer(false);
+              }
+            }
+            if (id(g_sensitivity) <= 510) {
+              uint16_t saved_sens = (uint16_t)id(g_sensitivity);
+              adapter.registers[0x12] = saved_sens & 0xFF;
+              adapter.registers[0x13] = (saved_sens >> 8) & 0xFF;
+            }
+    - priority: 250
+      then:
+        - if:
+            condition:
+              lambda: 'return !id(g_wifi_enabled);'
+            then:
+              - lambda: |-
+                  ESP_LOGI("power", "Restoring saved state: Wi-Fi DISABLED (Low Power)");
+                  id(wifi_main).disable();
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  cpu_frequency: 80MHz
+  flash_size: 8MB
+  framework:
+    type: esp-idf
+
+#psram:
+#  mode: octal
+#  speed: 80MHz
+
+logger:
+  level: INFO
+  #logs:
+  #  ggreg20_i2c: DEBUG
+
+api:
+  reboot_timeout: 0s
+  encryption:
+    key: "JQEyBJzd7aA58UzRb0cQjNte9U7bWUtCQIlCa6p9yWM="
+
+ota:
+  - platform: esphome
+
+wifi:
+  id: wifi_main
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  reboot_timeout: 0s
+
+globals:
+  - id: g_wifi_enabled
+    type: bool
+    restore_value: yes
+    initial_value: 'true'
+  - id: g_cpm_1m
+    type: float
+    restore_value: no
+    initial_value: '0.0'
+  - id: g_cpm_dyn
+    type: float
+    restore_value: no
+    initial_value: '0.0'
+  - id: g_cpm_stat
+    type: float
+    restore_value: no
+    initial_value: '0.0'
+  - id: g_device_id
+    type: int
+    restore_value: yes
+    initial_value: '125'
+  - id: g_fw_version
+    type: int
+    restore_value: yes
+    initial_value: '2'
+  - id: g_i2c_addr
+    type: int
+    restore_value: yes
+    initial_value: '102'
+  - id: g_sensitivity
+    type: int
+    restore_value: yes
+    initial_value: '159'
+
+light:
+  - platform: esp32_rmt_led_strip
+    name: "Onboard RGB LED"
+    id: onboard_led
+#    internal: true
+    channel_colors: RGB
+    pin: GPIO38
+    num_leds: 1
+    chipset: ws2812
+    use_dma: false
+    restore_mode: ALWAYS_OFF
+
+binary_sensor:
+  - platform: gpio
+    id: boot_button
+    internal: true
+    pin:
+      number: GPIO0
+      ignore_strapping_warning: true
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    on_multi_click:
+      # Long press (>3s): toggle Wi-Fi (persisted in NVS)
+      - timing:
+          - ON for at least 3s
+        then:
+          - if:
+              condition:
+                lambda: 'return id(g_wifi_enabled);'
+              then:
+                # Disable Wi-Fi -> 1 long red flash
+                - lambda: |-
+                    id(g_wifi_enabled) = false;
+                    id(wifi_main).disable();
+                    ESP_LOGI("power", "BOOT held >3s: Wi-Fi DISABLED");
+                - light.turn_on:
+                    id: onboard_led
+                    brightness: 40%
+                    red: 100%
+                    green: 0%
+                    blue: 0%
+                - delay: 1200ms
+                - light.turn_off: onboard_led
+              else:
+                # Enable Wi-Fi -> 3 short green flashes
+                - lambda: |-
+                    id(g_wifi_enabled) = true;
+                    id(wifi_main).enable();
+                    ESP_LOGI("power", "BOOT held >3s: Wi-Fi ENABLED");
+                - repeat:
+                    count: 3
+                    then:
+                      - light.turn_on:
+                          id: onboard_led
+                          brightness: 40%
+                          red: 0%
+                          green: 100%
+                          blue: 0%
+                      - delay: 150ms
+                      - light.turn_off: onboard_led
+                      - delay: 150ms
+      # Short press (<1s): toggle simulation mode (volatile, not saved to NVS)
+      - timing:
+          - ON for at most 1s
+          - OFF for at least 50ms
+        then:
+          - switch.toggle: sim_mode_switch
+          - if:
+              condition:
+                switch.is_on: sim_mode_switch
+              then:
+                - lambda: |-
+                    ESP_LOGI("sim", "BOOT short press: Simulation Mode ENABLED");
+                - light.turn_on:
+                    id: onboard_led
+                    brightness: 40%
+                    red: 0%
+                    green: 0%
+                    blue: 100%
+                - delay: 250ms
+                - light.turn_off: onboard_led
+              else:
+                - lambda: |-
+                    ESP_LOGI("sim", "BOOT short press: Simulation Mode DISABLED");
+                - light.turn_on:
+                    id: onboard_led
+                    brightness: 40%
+                    red: 0%
+                    green: 0%
+                    blue: 100%
+                - delay: 80ms
+                - light.turn_off: onboard_led
+
+number:
+  - platform: template
+    name: "I2C Reg 0x00 Device ID"
+    id: i2c_reg_device_id
+    icon: "mdi:identifier"
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 255
+    step: 1
+    update_interval: 5s
+    lambda: |-
+      if (GGreg20I2CAdapter::instance != nullptr) {
+        return (float)GGreg20I2CAdapter::instance->registers[0x00];
+      }
+      return (float)id(g_device_id);
+    set_action:
+      - lambda: |-
+          int val = (int)roundf(x);
+          if (val < 0 || val > 255) {
+            ESP_LOGW("i2c_cfg", "Ignored out-of-range Device ID: %d (valid: 0..255)", val);
+            return;
+          }
+          id(g_device_id) = val;
+          if (GGreg20I2CAdapter::instance != nullptr) {
+            GGreg20I2CAdapter::instance->registers[0x00] = (uint8_t)val;
+            GGreg20I2CAdapter::instance->prepare_tx_from_pointer(false);
+          }
+          ESP_LOGI("i2c_cfg", "Device ID (Reg 0x00) updated and saved: 0x%02X (%d)", val, val);
+
+  - platform: template
+    name: "I2C Reg 0x01 Firmware Version"
+    id: i2c_reg_fw_version
+    icon: "mdi:tag-outline"
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 255
+    step: 1
+    update_interval: 5s
+    lambda: |-
+      if (GGreg20I2CAdapter::instance != nullptr) {
+        return (float)GGreg20I2CAdapter::instance->registers[0x01];
+      }
+      return (float)id(g_fw_version);
+    set_action:
+      - lambda: |-
+          int val = (int)roundf(x);
+          if (val < 0 || val > 255) {
+            ESP_LOGW("i2c_cfg", "Ignored out-of-range Firmware Version: %d (valid: 0..255)", val);
+            return;
+          }
+          id(g_fw_version) = val;
+          if (GGreg20I2CAdapter::instance != nullptr) {
+            GGreg20I2CAdapter::instance->registers[0x01] = (uint8_t)val;
+            GGreg20I2CAdapter::instance->prepare_tx_from_pointer(false);
+          }
+          ESP_LOGI("i2c_cfg", "Firmware Version (Reg 0x01) updated and saved: %d", val);
+
+  - platform: template
+    name: "I2C Reg 0x10 Device Address"
+    id: i2c_reg_device_address
+    icon: "mdi:lan-connect"
+    entity_category: config
+    mode: box
+    min_value: 3
+    max_value: 119
+    step: 1
+    update_interval: 5s
+    lambda: |-
+      if (GGreg20I2CAdapter::instance != nullptr) {
+        return (float)GGreg20I2CAdapter::instance->registers[0x10];
+      }
+      return (float)id(g_i2c_addr);
+    set_action:
+      - lambda: |-
+          int val = (int)roundf(x);
+          if (val < 0x03 || val > 0x77) {
+            ESP_LOGW("i2c_cfg", "Ignored out-of-range I2C Device Address: 0x%02X (%d) (valid: 0x03..0x77 / 3..119)", val, val);
+            return;
+          }
+          id(g_i2c_addr) = val;
+          auto* adapter = GGreg20I2CAdapter::instance;
+          if (adapter != nullptr) {
+            adapter->registers[0x10] = (uint8_t)val;
+            if (adapter->i2c_addr != (uint8_t)val) {
+              adapter->i2c_addr = (uint8_t)val;
+              i2c_config_t conf = {};
+              conf.mode = I2C_MODE_SLAVE;
+              conf.sda_io_num = (gpio_num_t)adapter->sda_pin;
+              conf.scl_io_num = (gpio_num_t)adapter->scl_pin;
+              conf.sda_pullup_en = GPIO_PULLUP_ENABLE;
+              conf.scl_pullup_en = GPIO_PULLUP_ENABLE;
+              conf.slave.addr_10bit_en = 0;
+              conf.slave.slave_addr = (uint8_t)val;
+              conf.slave.maximum_speed = 100000;
+              i2c_param_config(I2C_NUM_0, &conf);
+            }
+            adapter->prepare_tx_from_pointer(false);
+          }
+          ESP_LOGI("i2c_cfg", "I2C Device Address (Reg 0x10) updated and saved: 0x%02X (%d)", val, val);
+
+  - platform: template
+    name: "I2C Reg 0x12-0x13 Sensor Sensitivity"
+    id: i2c_reg_sensor_sensitivity
+    unit_of_measurement: "imp/µR"
+    icon: "mdi:tune"
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 510
+    step: 1
+    update_interval: 5s
+    lambda: |-
+      if (GGreg20I2CAdapter::instance != nullptr) {
+        uint16_t sens = (GGreg20I2CAdapter::instance->registers[0x13] << 8) |
+                         GGreg20I2CAdapter::instance->registers[0x12];
+        return (float)sens;
+      }
+      return (float)id(g_sensitivity);
+    set_action:
+      - lambda: |-
+          int val = (int)roundf(x);
+          if (val < 0 || val > 510) {
+            ESP_LOGW("i2c_cfg", "Ignored out-of-range Sensor Sensitivity: %d (valid: 0..510)", val);
+            return;
+          }
+          id(g_sensitivity) = val;
+          auto* adapter = GGreg20I2CAdapter::instance;
+          if (adapter != nullptr) {
+            adapter->registers[0x12] = (uint8_t)(val & 0xFF);
+            adapter->registers[0x13] = (uint8_t)((val >> 8) & 0xFF);
+            adapter->update_radiation(id(g_cpm_dyn), id(g_cpm_stat));
+            adapter->prepare_tx_from_pointer(false);
+          }
+          ESP_LOGI("i2c_cfg", "Sensor Sensitivity (Reg 0x12-0x13) updated and saved: %d imp/uR", val);
+
+switch:
+  - platform: template
+    name: "Diagnostic Simulation Mode (20-30 CPM)"
+    id: sim_mode_switch
+    icon: "mdi:sine-wave"
+    restore_mode: ALWAYS_OFF
+    optimistic: true
+    turn_on_action:
+      - lambda: |-
+          if (GGreg20I2CAdapter::instance != nullptr) {
+            GGreg20I2CAdapter::instance->simulation_mode = true;
+          }
+    turn_off_action:
+      - lambda: |-
+          if (GGreg20I2CAdapter::instance != nullptr) {
+            GGreg20I2CAdapter::instance->simulation_mode = false;
+          }
+
+  - platform: template
+    name: "GGreg20_V3 HV Power (Reg 0x11)"
+    id: hv_power_switch
+    icon: "mdi:flash"
+    restore_mode: ALWAYS_ON
+    lambda: |-
+      if (GGreg20I2CAdapter::instance != nullptr) {
+        return GGreg20I2CAdapter::instance->registers[0x11] == 1;
+      }
+      return true;
+    turn_on_action:
+      - lambda: |-
+          if (GGreg20I2CAdapter::instance != nullptr) {
+            GGreg20I2CAdapter::instance->registers[0x11] = 1;
+          }
+    turn_off_action:
+      - lambda: |-
+          if (GGreg20I2CAdapter::instance != nullptr) {
+            GGreg20I2CAdapter::instance->registers[0x11] = 0;
+          }
+
+  - platform: template
+    name: "Indication LED & Buzzer (Reg 0x14)"
+    id: led_buzz_switch
+    icon: "mdi:volume-high"
+    restore_mode: ALWAYS_ON
+    lambda: |-
+      if (GGreg20I2CAdapter::instance != nullptr) {
+        return GGreg20I2CAdapter::instance->registers[0x14] == 1;
+      }
+      return true;
+    turn_on_action:
+      - lambda: |-
+          if (GGreg20I2CAdapter::instance != nullptr) {
+            GGreg20I2CAdapter::instance->registers[0x14] = 1;
+          }
+    turn_off_action:
+      - lambda: |-
+          if (GGreg20I2CAdapter::instance != nullptr) {
+            GGreg20I2CAdapter::instance->registers[0x14] = 0;
+          }
+
+sensor:
+  - platform: pulse_counter
+    pin:
+      number: GPIO4
+      mode:
+        input: true
+    id: raw_pulses_1s
+    internal: true
+    count_mode:
+      rising_edge: DISABLE
+      falling_edge: INCREMENT
+    use_pcnt: true
+    internal_filter: 13us
+    update_interval: 1s
+    filters:
+      - multiply: 0.0166666667
+
+  - platform: template
+    name: "Raw CPM (1m)"
+    id: raw_cpm_1m
+    unit_of_measurement: "CPM"
+    icon: "mdi:pulse"
+    accuracy_decimals: 1
+    state_class: measurement
+    update_interval: 5s
+    lambda: |-
+      return id(g_cpm_1m);
+
+  - platform: template
+    name: "Radiation Dose Dynamic (60s)"
+    id: rad_dose_dynamic
+    unit_of_measurement: "µSv/h"
+    icon: "mdi:radioactive"
+    accuracy_decimals: 3
+    state_class: measurement
+    update_interval: 5s
+    lambda: |-
+      float factor = 3.78f;
+      if (GGreg20I2CAdapter::instance != nullptr) {
+        uint16_t sens = (GGreg20I2CAdapter::instance->registers[0x13] << 8) |
+                         GGreg20I2CAdapter::instance->registers[0x12];
+        if (sens > 0) factor = 600.0f / (float)sens;
+      }
+      // 1 uR/h = 0.01 uSv/h -> 0.1 uR/h = 0.001 uSv/h
+      return id(g_cpm_dyn) * factor * 0.001f;
+
+  - platform: template
+    name: "Radiation Dose Static (500s)"
+    id: rad_dose_static
+    unit_of_measurement: "µSv/h"
+    icon: "mdi:radioactive"
+    accuracy_decimals: 3
+    state_class: measurement
+    update_interval: 5s
+    lambda: |-
+      float factor = 3.78f;
+      if (GGreg20I2CAdapter::instance != nullptr) {
+        uint16_t sens = (GGreg20I2CAdapter::instance->registers[0x13] << 8) |
+                         GGreg20I2CAdapter::instance->registers[0x12];
+        if (sens > 0) factor = 600.0f / (float)sens;
+      }
+      return id(g_cpm_stat) * factor * 0.001f;
+
+  - platform: template
+    name: "Radiation Dose Dynamic uR (60s)"
+    id: rad_dose_dynamic_ur
+    unit_of_measurement: "µR/h"
+    icon: "mdi:radioactive"
+    accuracy_decimals: 1
+    state_class: measurement
+    update_interval: 5s
+    lambda: |-
+      float factor = 3.78f;
+      if (GGreg20I2CAdapter::instance != nullptr) {
+        uint16_t sens = (GGreg20I2CAdapter::instance->registers[0x13] << 8) |
+                         GGreg20I2CAdapter::instance->registers[0x12];
+        if (sens > 0) factor = 600.0f / (float)sens;
+      }
+      return id(g_cpm_dyn) * factor * 0.1f;
+
+  - platform: template
+    name: "Radiation Dose Static uR (500s)"
+    id: rad_dose_static_ur
+    unit_of_measurement: "µR/h"
+    icon: "mdi:radioactive"
+    accuracy_decimals: 1
+    state_class: measurement
+    update_interval: 5s
+    lambda: |-
+      float factor = 3.78f;
+      if (GGreg20I2CAdapter::instance != nullptr) {
+        uint16_t sens = (GGreg20I2CAdapter::instance->registers[0x13] << 8) |
+                         GGreg20I2CAdapter::instance->registers[0x12];
+        if (sens > 0) factor = 600.0f / (float)sens;
+      }
+      return id(g_cpm_stat) * factor * 0.1f;
+
+  - platform: template
+    name: "I2C Reg 0x03-0x05 Dynamic (0.1 µR)"
+    id: i2c_reg_dynamic_raw
+    unit_of_measurement: "0.1 µR/h"
+    icon: "mdi:memory"
+    accuracy_decimals: 0
+    state_class: measurement
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      if (GGreg20I2CAdapter::instance == nullptr) return 0;
+      auto* r = GGreg20I2CAdapter::instance->registers;
+      uint32_t val = ((uint32_t)r[0x03] << 16) | ((uint32_t)r[0x04] << 8) | r[0x05];
+      return (float)val;
+
+  - platform: template
+    name: "I2C Reg 0x06-0x08 Static (0.1 µR)"
+    id: i2c_reg_static_raw
+    unit_of_measurement: "0.1 µR/h"
+    icon: "mdi:memory"
+    accuracy_decimals: 0
+    state_class: measurement
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      if (GGreg20I2CAdapter::instance == nullptr) return 0;
+      auto* r = GGreg20I2CAdapter::instance->registers;
+      uint32_t val = ((uint32_t)r[0x06] << 16) | ((uint32_t)r[0x07] << 8) | r[0x08];
+      return (float)val;
+
+  - platform: template
+    name: "I2C Reg 0x09-0x0A Unread Pulses"
+    id: i2c_reg_unread_pulses
+    unit_of_measurement: "pulses"
+    icon: "mdi:counter"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      if (GGreg20I2CAdapter::instance == nullptr) return 0;
+      return (float)GGreg20I2CAdapter::instance->unread_pulses;
+
+interval:
+  - interval: 10ms
+    then:
+      - lambda: |-
+          if (GGreg20I2CAdapter::instance != nullptr) {
+            GGreg20I2CAdapter::instance->loop();
+          }
+
+  - interval: 1s
+    then:
+      - lambda: |-
+          static uint8_t buf_1m[60] = {0};
+          static uint8_t buf_dyn[120] = {0};
+          static uint8_t buf_stat[500] = {0};
+          static uint16_t idx_1m = 0;
+          static uint16_t idx_dyn = 0;
+          static uint16_t idx_stat = 0;
+          static uint16_t filled_1m = 0;
+          static uint16_t filled_dyn = 0;
+          static uint16_t filled_stat = 0;
+          static uint32_t sum_1m = 0;
+          static uint32_t sum_dyn = 0;
+          static uint32_t sum_stat = 0;
+
+          auto* adapter = GGreg20I2CAdapter::instance;
+          if (adapter == nullptr) return;
+
+          // Validate and persist changes written via I2C Master for Reg 0x10 and Reg 0x12-0x13
+          uint8_t reg_addr = adapter->registers[0x10];
+          if (reg_addr >= 0x03 && reg_addr <= 0x77) {
+            if (reg_addr != (uint8_t)id(g_i2c_addr)) {
+              id(g_i2c_addr) = reg_addr;
+              if (adapter->i2c_addr != reg_addr) {
+                adapter->i2c_addr = reg_addr;
+                i2c_config_t conf = {};
+                conf.mode = I2C_MODE_SLAVE;
+                conf.sda_io_num = (gpio_num_t)adapter->sda_pin;
+                conf.scl_io_num = (gpio_num_t)adapter->scl_pin;
+                conf.sda_pullup_en = GPIO_PULLUP_ENABLE;
+                conf.scl_pullup_en = GPIO_PULLUP_ENABLE;
+                conf.slave.addr_10bit_en = 0;
+                conf.slave.slave_addr = reg_addr;
+                conf.slave.maximum_speed = 100000;
+                i2c_param_config(I2C_NUM_0, &conf);
+                adapter->prepare_tx_from_pointer(false);
+              }
+              id(i2c_reg_device_address).publish_state((float)reg_addr);
+              ESP_LOGI("i2c_cfg", "I2C Master updated Device Address (Reg 0x10): 0x%02X (%d)", reg_addr, reg_addr);
+            }
+          } else {
+            adapter->registers[0x10] = (uint8_t)id(g_i2c_addr);
+            adapter->prepare_tx_from_pointer(false);
+            ESP_LOGW("i2c_cfg", "Rejected invalid I2C Device Address from bus: 0x%02X", reg_addr);
+          }
+
+          uint16_t reg_sens = ((uint16_t)adapter->registers[0x13] << 8) | adapter->registers[0x12];
+          if (reg_sens <= 510) {
+            if (reg_sens != (uint16_t)id(g_sensitivity)) {
+              id(g_sensitivity) = reg_sens;
+              id(i2c_reg_sensor_sensitivity).publish_state((float)reg_sens);
+              ESP_LOGI("i2c_cfg", "I2C Master updated Sensor Sensitivity (Reg 0x12-0x13): %d imp/uR", reg_sens);
+            }
+          } else {
+            uint16_t valid_sens = (uint16_t)id(g_sensitivity);
+            adapter->registers[0x12] = valid_sens & 0xFF;
+            adapter->registers[0x13] = (valid_sens >> 8) & 0xFF;
+            adapter->prepare_tx_from_pointer(false);
+            ESP_LOGW("i2c_cfg", "Rejected invalid Sensor Sensitivity from bus: %u (valid: 0..510)", reg_sens);
+          }
+
+          uint32_t pulses_1s = 0;
+          if (adapter->simulation_mode) {
+            pulses_1s = adapter->generate_simulated_pulses_1s();
+          } else if (id(raw_pulses_1s).has_state() && !std::isnan(id(raw_pulses_1s).state)) {
+            pulses_1s = (uint32_t)(id(raw_pulses_1s).state + 0.5f);
+          }
+
+          if (adapter->registers[0x11] == 0) {
+            pulses_1s = 0;
+          }
+
+          adapter->add_pulses(pulses_1s);
+
+          uint8_t p_clamp = (pulses_1s > 255) ? 255 : (uint8_t)pulses_1s;
+
+          // 60s buffer for Raw CPM (1m)
+          sum_1m -= buf_1m[idx_1m];
+          buf_1m[idx_1m] = p_clamp;
+          sum_1m += p_clamp;
+          idx_1m = (idx_1m + 1) % 60;
+          if (filled_1m < 60) filled_1m++;
+
+          // Adaptive dynamic sliding window (T < 123 sec per RadSens spec)
+          // Subtract only the sample falling out of the active dynamic window
+          if (filled_dyn >= 120) {
+            sum_dyn -= buf_dyn[idx_dyn];
+          }
+          buf_dyn[idx_dyn] = p_clamp;
+          sum_dyn += p_clamp;
+          idx_dyn = (idx_dyn + 1) % 120;
+          if (filled_dyn < 120) filled_dyn++;
+
+          // Detect rapid change (up or down) using a 10s probe window vs current dynamic average (3-sigma Poisson test)
+          if (filled_dyn > 15) {
+            const uint16_t short_win = 10;
+            uint32_t sum_short = 0;
+            for (uint16_t k = 0; k < short_win; k++) {
+              uint16_t p_idx = (idx_dyn + 120 - 1 - k) % 120;
+              sum_short += buf_dyn[p_idx];
+            }
+            float avg_rate = (float)sum_dyn / (float)filled_dyn;
+            float short_rate = (float)sum_short / (float)short_win;
+            float expected_short = avg_rate * (float)short_win;
+            float sigma = sqrtf((expected_short > 4.0f) ? expected_short : 4.0f);
+
+            if (fabsf((float)sum_short - expected_short) > 3.0f * sigma) {
+              // Shrink window to the most recent 10s so stale history is discarded immediately
+              sum_dyn = sum_short;
+              filled_dyn = short_win;
+            }
+          }
+
+          // 500s static sliding window (T = 500 sec per RadSens spec)
+          sum_stat -= buf_stat[idx_stat];
+          buf_stat[idx_stat] = p_clamp;
+          sum_stat += p_clamp;
+          idx_stat = (idx_stat + 1) % 500;
+          if (filled_stat < 500) filled_stat++;
+
+          id(g_cpm_1m) = (filled_1m > 0) ? ((float)sum_1m * 60.0f / (float)filled_1m) : 0.0f;
+          id(g_cpm_dyn) = (filled_dyn > 0) ? ((float)sum_dyn * 60.0f / (float)filled_dyn) : 0.0f;
+          id(g_cpm_stat) = (filled_stat > 0) ? ((float)sum_stat * 60.0f / (float)filled_stat) : 0.0f;
+
+          adapter->update_radiation(id(g_cpm_dyn), id(g_cpm_stat));
+          
