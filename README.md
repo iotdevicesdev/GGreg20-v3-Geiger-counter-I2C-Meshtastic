@@ -92,7 +92,8 @@ This guarantees a solid common ground (`GND`), identical 3.3V logic levels acros
 
 ### 3.3. Why Dual Power Sources (USB + Host) Are Strictly Prohibited
 
-> **WARNING — CRITICAL HARDWARE SAFETY RULE:**
+> [!CAUTION]
+> **CRITICAL HARDWARE SAFETY RULE:**
 > **NEVER** power the ESP32-S3 Slave via its USB port while it is connected to an independently powered I2C Master Host (and do not power the `GGreg20_V3` from a separate power supply).
 >
 > * Connecting two separate power supplies creates ground loops, voltage potential differences between 3.3V rails, and reverse current back-feeding through the I2C pull-ups or LDO regulators.
