@@ -498,7 +498,7 @@ flowchart TD
 
 ```text
 ├── README.md                            # Project documentation & wiring guide
-├── LICENSE                              # MIT License
+├── LICENSE                              # Apache License 2.0
 ├── ggreg20v3-i2c-ada-esp32s3.yaml       # Main ESPHome YAML configuration
 └── ggreg20_i2c_adapter.h                # Hardware I2C Slave driver & register map (C++)
 ```
@@ -522,4 +522,4 @@ flowchart TD
 * **Credits & Acknowledgments:**
   * Special thanks to **Manuel Lausmann** from the **MESH HESSEN** community for proposing the integration idea and inspiring this Meshtastic-compatible I2C adapter solution.
 * **Author & Maintainer:** Developed by **IoT-devices LLC** (Kyiv, Ukraine) — <https://iot-devices.com.ua>
-* **License:** Released under the **MIT License**.
+* **License:** Released under the **Apache License 2.0**.
