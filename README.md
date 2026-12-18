@@ -516,7 +516,7 @@ flowchart TD
 └── ggreg20_i2c_adapter.h                # Hardware I2C Slave driver & register map (C++)
 ```
 
-## 9. Related Articles, Documentation, Credits & MIT License
+## 9. Related Articles, Documentation, Credits & License
 
 * **Hardware & Product Page:** [GGreg20_V3 Ionizing Radiation Detector](https://iot-devices.com.ua/en/product/ggreg20_v3-ionizing-radiation-detector-with-geiger-tube-sbm-20/)
 * **Official Arduino Interrupts Library:** [GGreg20_V3 on Arduino Library Registry](https://docs.arduino.cc/libraries/ggreg20_v3/)
