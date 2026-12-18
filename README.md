@@ -125,6 +125,9 @@ This guarantees a solid common ground (`GND`), identical 3.3V logic levels acros
 
 *(Note: While internal pull-ups are enabled on `GPIO8` and `GPIO9`, external **4.7 kΩ pull-up resistors** to `3.3V` on `SDA` and `SCL` are recommended for reliable I2C communication over longer wires. If connecting to a 5V board like an Arduino UNO/Nano, you **must** use a bidirectional 3.3V-to-5V I2C logic level converter).*
 
+<img width="3133" height="1455" alt="GGreg20_V3-I2C-ESP32-S3-Meshtastic-WiringDiagram" src="https://github.com/user-attachments/assets/c2722af6-c0e9-43b7-a220-9863fe0069ee" />
+
+
 ### 3.5. Power Consumption Benchmarks (~80 mA Total at 3.3V)
 
 In our standalone testing article [**GGreg20_V3 Energy Consumption Testing**](https://iot-devices.com.ua/en/ggreg20_v3-geiger-counter-energy-consumption-testing/), the `GGreg20_V3` module alone draws roughly 57 mA at 3.3V under typical conditions.
